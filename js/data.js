@@ -417,21 +417,73 @@
     return null;
   }
 
-  /* Date and result are picked out by TYPE, not by column position, so the
-     two can sit in either order and an extra column between them is
-     harmless. Each is taken from the first cell that yields one. */
+  /* Record_Date is read cell by cell rather than through sheet_to_json,
+     because the Buff column holds real Excel errors (#N/A) and
+     sheet_to_json turns every error cell into a blank. Here an error
+     cell keeps the text Excel shows for it. */
+  function recordRows(sheet) {
+    if (!sheet || !sheet['!ref']) return [];
+    var range = XLSX.utils.decode_range(sheet['!ref']);
+    var out = [];
+    for (var r = range.s.r; r <= range.e.r; r++) {
+      var row = [];
+      for (var c = range.s.c; c <= range.e.c; c++) {
+        var x = sheet[XLSX.utils.encode_cell({ r: r, c: c })];
+        row.push(!x ? '' : x.t === 'e' ? (x.w || '#N/A') : x.v);
+      }
+      out.push(row);
+    }
+    return out;
+  }
+
+  var RECORD_ALIASES = {
+    week:   ['data', 'week', 'weekid', 'sheet'],
+    date:   ['date', 'recorddate', 'recorded'],
+    result: ['result', 'outcome'],
+    buff:   ['buff', 'buffs', 'weekbuff'],
+    season: ['season', 'seasonname']
+  };
+
+  /* "Buff: Heal" and "Heal" both mean Heal — the label is added on screen. */
+  function toBuff(raw) {
+    var s = trim(raw).replace(/^buff\s*[:：]\s*/i, '');
+    return s || null;
+  }
+
+  /* Columns are found by their header (Data, Date, Result, Buff, Season).
+     Without a header row, date and result are still picked out by TYPE,
+     as before, so an older two-column sheet keeps working. */
   function parseDates(rows) {
     var byNum = new Map();
+    var map = {};
+    for (var h = 0; h < Math.min(rows.length, 5); h++) {
+      var probe = {};
+      (rows[h] || []).forEach(function (v, c) {
+        var k = normKey(v);
+        for (var f in RECORD_ALIASES) {
+          if (probe[f] === undefined && RECORD_ALIASES[f].indexOf(k) !== -1) { probe[f] = c; break; }
+        }
+      });
+      if (Object.keys(probe).length >= 2) { map = probe; break; }
+    }
+    var weekCol = map.week !== undefined ? map.week : 0;
+
     rows.forEach(function (row) {
       row = row || [];
-      var num = weekNumber(row[0]);
+      var num = weekNumber(row[weekCol]);
       if (isNaN(num) || byNum.has(num)) return;      // header row, notes, duplicates
-      var when = null, result = null;
-      for (var c = 1; c < row.length; c++) {
+      var when = map.date !== undefined ? toDate(row[map.date]) : null;
+      var result = map.result !== undefined ? toResult(row[map.result]) : null;
+      for (var c = 0; c < row.length; c++) {
+        if (c === weekCol || c === map.buff || c === map.season) continue;
         if (!when) when = toDate(row[c]);
         if (!result) result = toResult(row[c]);
       }
-      if (when || result) byNum.set(num, { date: when, result: result });
+      var buff = map.buff !== undefined ? toBuff(row[map.buff]) : null;
+      var season = map.season !== undefined ? (trim(row[map.season]) || null) : null;
+      if (when || result || buff || season) {
+        byNum.set(num, { date: when, result: result, buff: buff, season: season });
+      }
     });
     return byNum;
   }
@@ -448,8 +500,8 @@
         return null;
       });
 
-    var weeksPromise = fetchArrayBuffer(statPath())
-      .then(function (buf) { return parseStatWorkbook(buf, issues); })
+    var weeksPromise = statWorkbook()
+      .then(function (wb) { return parseStatWorkbook(wb, issues); })
       .catch(function (err) {
         issues.error('player_stat.xlsx', describeFileError(err, statPath()));
         return { weeks: [], dates: new Map() };
@@ -465,9 +517,39 @@
 
   /* One workbook in, a sorted list of weeks out. A tab that cannot be
      parsed is reported and skipped; the rest of the file still loads. */
-  function parseStatWorkbook(buffer, issues) {
+  /* player_stat.xlsx is fetched and parsed once per page, then shared:
+     the statistics tabs read every week from it, and the Defence Team
+     tab reads only the Buff column of Record_Date. Whichever asks first
+     starts the download; the other waits on the same promise. */
+  var statBook = null;
+  function statWorkbook() {
+    if (!statBook) {
+      statBook = fetchArrayBuffer(statPath()).then(function (buf) {
+        return XLSX.read(new Uint8Array(buf), { type: 'array', cellDates: true });
+      });
+      statBook.catch(function () { statBook = null; });   // a later visit may retry
+    }
+    return statBook;
+  }
+
+  function findDateSheet(wb) {
+    var want = CFG.dateSheet || 'Record_Date';
+    return wb.SheetNames.filter(function (n) { return normKey(n) === normKey(want); })[0] || null;
+  }
+
+  /* Week number -> { date, result, buff, season }. Never rejects: a
+     missing workbook or sheet just yields an empty map, so a tab that
+     only decorates itself with this data never fails because of it. */
+  function weekMeta() {
+    if (typeof XLSX === 'undefined') return Promise.resolve(new Map());
+    return statWorkbook().then(function (wb) {
+      var name = findDateSheet(wb);
+      return name ? parseDates(recordRows(wb.Sheets[name])) : new Map();
+    }).catch(function () { return new Map(); });
+  }
+
+  function parseStatWorkbook(wb, issues) {
     var scope = 'player_stat.xlsx';
-    var wb = XLSX.read(new Uint8Array(buffer), { type: 'array', cellDates: true });
     var re = weekSheetRe();
 
     var names = wb.SheetNames.filter(function (n) { return re.test(trim(n)); })
@@ -479,8 +561,8 @@
 
     // The date sheet is optional; without it the Dashboard simply shows no date.
     var wantDates = CFG.dateSheet || 'Record_Date';
-    var dateSheet = wb.SheetNames.filter(function (n) { return normKey(n) === normKey(wantDates); })[0];
-    var dates = dateSheet ? parseDates(sheetRows(wb, dateSheet)) : new Map();
+    var dateSheet = findDateSheet(wb);
+    var dates = dateSheet ? parseDates(recordRows(wb.Sheets[dateSheet])) : new Map();
     if (!dateSheet) {
       issues.warn(scope, 'No "' + wantDates + '" sheet, so weeks are shown without their dates.');
     }
@@ -495,6 +577,8 @@
           num: num,
           date: meta.date || null,
           result: meta.result || null,
+          buff: meta.buff || null,
+          season: meta.season || null,
           rows: parseWeek(sheetRows(wb, name), trim(name), issues)
         });
       } catch (err) {
@@ -596,6 +680,7 @@
 
   global.EtheriaData = {
     load: load,
+    weekMeta: weekMeta,
     aggregate: aggregate,
     rankIndex: rankIndex,
     weekNumber: weekNumber,

@@ -430,10 +430,19 @@
       badRows: 0, badWins: 0, totalRows: 0, notes: []
     };
 
+    /* Buff per week, from the Record_Date sheet of player_stat.xlsx.
+       Optional: weekMeta() never rejects, so a missing file only hides
+       the Buff line — it can never break this tab. */
+    var metaPromise = (opts.showBuff && global.EtheriaData && global.EtheriaData.weekMeta)
+      ? global.EtheriaData.weekMeta()
+      : Promise.resolve(null);
+
     cache = Promise.all([
       fetchFirst(PATHS, reportProgress),
-      loadProfileIndex()
+      loadProfileIndex(),
+      metaPromise
     ]).then(function (res) {
+      stats.weekMeta = res[2];
       var bytes = new Uint8Array(res[0]);
       // An .xlsx is a zip and starts with "PK". Anything else is usually a
       // Git LFS pointer, an HTML error page, or an Excel lock file (~$name.xlsx).
@@ -679,9 +688,24 @@
     if (eyebrow) eyebrow.textContent = opts.eyebrowBase + (server ? ' · ' + server : '');
   }
 
+  /* "Buff: Heal" under the Weeks picker, for the week chosen. Hidden on
+     Overall (every week has its own buff) and when player_stat.xlsx
+     could not be read. A week with no row on Record_Date reads "—". */
+  function paintBuff(data) {
+    var el = $(P + 'Buff');
+    if (!el) return;
+    var meta = data.stats.weekMeta;
+    if (!opts.showBuff || scope === OVERALL || !meta || !meta.size) { el.hidden = true; return; }
+    var m = meta.get(weekNum(scope));
+    el.innerHTML = '<span class="dt-buff__label">Buff:</span> ' +
+      '<span class="dt-buff__value">' + esc(m && m.buff ? m.buff : '—') + '</span>';
+    el.hidden = false;
+  }
+
   function paint(data) {
     var stats = data.stats;
     paintHeading(data);
+    paintBuff(data);
     var teams = teamsFor(data, scope);
     var isWeek = scope !== OVERALL;
     var totalWins = teams.reduce(function (n, t) { return n + t.wins; }, 0);
@@ -838,7 +862,8 @@
     winAliases:    ['defwin', 'defwins', 'defencewin', 'defencewins', 'defensewin', 'defensewins', 'wins', 'win'],
     winNoun:       'defence win',
     winNounPlural: 'defence wins',
-    winStat:       'Defence wins'
+    winStat:       'Defence wins',
+    showBuff:      true            // Buff line from player_stat.xlsx › Record_Date
   });
 
   global.EtheriaOpponent = createBoard({

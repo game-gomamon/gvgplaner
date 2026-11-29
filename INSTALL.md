@@ -1,75 +1,64 @@
-# Defence Team + Opponent Team tabs — install
+# Buff + Season — install
 
 Copy these over your repo, keeping the same folder layout:
 
 ```
-index.html                      (replaces yours — Attack Team removed, Opponent Team added)
-js/config.js                    (replaces yours — `attack` block removed, `opponent` block added)
-js/app.js                       (replaces yours — routes #/opponent instead of #/attack)
-js/defence.js                   (replaces yours — now drives Defence Team + Opponent Team)
-css/styles.css                  (replaces yours — #view-attack rules now #view-opponent)
-data/opponent_team.xlsx         (new — the opponent's defence stats)
+index.html        (replaces yours — Buff line under the Defence Team week picker, script tags ?v=20261129)
+js/data.js        (replaces yours — reads Buff and Season from Record_Date)
+js/defence.js     (replaces yours — shows the Buff for the chosen week)
+js/app.js         (replaces yours — Overall range is now by Season)
+css/styles.css    (replaces yours — styles for the Buff line)
 ```
 
-Then **delete `data/atk_stat.xlsx`** from the repo — nothing reads it any more.
+`js/config.js`, `js/charts.js`, `js/planner.js`, `css/planner.css` and both
+scripts are untouched — keep your copies.
 
-`css/planner.css`, `js/data.js`, `js/charts.js`, `js/planner.js`,
-`scripts/build-manifest.mjs` and `scripts/extract-animus.mjs` are untouched —
-keep your copies. `assets/animus/` is unchanged too; both tabs share it.
+No workbook change is needed: `data/player_stat.xlsx` already has the columns.
 
 ---
 
-## Opponent Team tab
+## Record_Date sheet (data/player_stat.xlsx)
 
-Sits right after Defence Team in the nav. Same board, reading
-`data/opponent_team.xlsx`:
+| Data | Date         | Result | Buff                        | Season   |
+|------|--------------|--------|-----------------------------|----------|
+| W02  | 14 June 2026 | Win    | #N/A                        | Season 1 |
+| W019 | 11 Oct 2026  | Lose   | Buff: Increase Turn Meter   | Season 6 |
 
-| Sheet           | Columns                                          |
-|-----------------|--------------------------------------------------|
-| `Animus`        | `Animus`, `Profile`                              |
-| `Opponent_Team` | `Data`, `Team_name`, `Server`                    |
-| `W019`, `W020`… | `Animus_A`, `Animus_B`, `Animus_C`, `Def_Win`    |
-
-The `Opponent_Team` sheet names who you faced each week. The tab title follows
-the week picked in the dropdown:
-
-- **One week** -> "Strongest defence teams of 火 Gokai", eyebrow "Opponent · Global"
-- **Overall** -> the opponent's name if every week was against the same guild,
-  otherwise "Strongest defence teams of all opponents"
-
-The dropdown shows each week with its opponent: `W019 · 火 Gokai`.
-
-Weeks are matched by number, so a `W19` row still names the `W019` sheet. If
-the `Opponent_Team` sheet is missing, the tab still works and just shows the
-plain title.
+- Columns are found by **header name**, so their order doesn't matter.
+- Weeks are matched by **number**: a `W11` row still describes the `W011` sheet.
+- `#N/A` in Buff is shown as `#N/A`, exactly as Excel shows it.
+- A leading `Buff:` in the cell is optional — `Buff: Heal` and `Heal` both
+  display as **Buff: Heal**.
 
 ### Adding a week
 
-1. Add a `W020` sheet with the opponent's teams and `Def_Win`.
-2. Add a row to `Opponent_Team`: `W020 | <their name> | <server>`.
-3. Push. Nothing else to change.
+Add the weekly sheet, then one row to `Record_Date` with its Date, Result,
+Buff and Season. A new season name (e.g. `Season 7`) appears in the Overall
+range picker on its own.
 
 ---
 
-## Recommended: shrink the workbook
+## Defence Team tab
 
-`opponent_team.xlsx` is about 5 MB because the `Animus` sheet carries the in-cell
-Profile pictures. The tab never reads them — portraits come from
-`assets/animus/` — so you can delete the `Profile` column from the `Animus`
-sheet (keep the `Animus` names column) and the file drops to a few KB.
+Under the **Weeks** picker:
 
-If an opponent uses an Animus that isn't in `assets/animus/` yet, add it to the
-`Animus` sheet of `data/def_stat.xlsx` with its picture and re-run
-`node scripts/extract-animus.mjs`. Until then that slot shows the Animus's
-initials.
+```
+Weeks  W019
+Buff:  Increase Turn Meter
+```
 
----
+- Shown for a single week only; hidden on **Overall** (each week has its own buff).
+- The buff is read from `player_stat.xlsx`, which the statistics tabs already
+  download — it is fetched once and shared, never twice.
+- If `player_stat.xlsx` is missing, the Buff line is hidden and the tab works as
+  before. A week with no row on `Record_Date` shows `Buff: —`.
 
-## Notes
+## Overall tab
 
-- Paths are relative to `index.html`, so it works under a GitHub Pages project
-  URL such as `https://user.github.io/etheria-restart/`.
-- GitHub Pages is case-sensitive: the file must be `data/opponent_team.xlsx`
-  (the tab also tries `Opponent_team.xlsx` and `Opponent_Team.xlsx`).
-- Script tags carry `?v=20261011`, so browsers pick up the new JS without a hard
-  refresh. Old `#/attack` bookmarks just land on the default tab.
+The **Range** picker now lists **All time**, then every season, newest first
+(`Season 6`, `Season 2`, `Season 1`). The note under the heading says which
+weeks are counted, e.g. `Season 2 · 8 weeks · W011–W018.`
+
+- A week with no Season is counted in **All time** only, and the note names it.
+- If no week has a Season at all, the old *Last 4 / Last 8 / All time* options
+  are kept.

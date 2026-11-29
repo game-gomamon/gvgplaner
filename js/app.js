@@ -336,15 +336,59 @@
      Overall
      --------------------------------------------------------- */
 
+  /* Range is "all", "season:<name>" (from the Season column of
+     Record_Date) or, when no week carries a season, "4" / "8" for the
+     last N weeks as before. */
   function rangeWeeks() {
     if (state.range === 'all') return DB.weeks.slice();
+    if (state.range.indexOf('season:') === 0) {
+      var s = state.range.slice(7);
+      return DB.weeks.filter(function (w) { return w.season === s; });
+    }
     var n = parseInt(state.range, 10);
     return DB.weeks.slice(Math.max(0, DB.weeks.length - n));
+  }
+
+  /* Seasons in the order they were played, from the weeks themselves. */
+  function seasonList() {
+    var list = [];
+    DB.weeks.forEach(function (w) {
+      if (w.season && list.indexOf(w.season) === -1) list.push(w.season);
+    });
+    return list;
+  }
+
+  function fillRangeSelect() {
+    var seasons = seasonList();
+    var sel = $('rangeSelect');
+    if (!seasons.length) return;          // no Season column: keep Last 4 / Last 8 / All time
+    sel.innerHTML = '<option value="all">All time</option>' +
+      seasons.slice().reverse().map(function (s) {
+        return '<option value="season:' + esc(s) + '">' + esc(s) + '</option>';
+      }).join('');
+    if (state.range !== 'all' && state.range.indexOf('season:') !== 0) state.range = 'all';
+  }
+
+  function rangeNoteText(weeks) {
+    var unseasoned = DB.weeks.filter(function (w) { return !w.season; }).map(function (w) { return w.id; });
+    var span = weeks.length
+      ? weeks.length + ' week' + (weeks.length === 1 ? '' : 's') + ' · ' +
+        (weeks.length === 1 ? weeks[0].id : weeks[0].id + '–' + weeks[weeks.length - 1].id)
+      : 'No weeks in this range';
+    var label = state.range === 'all' ? 'All time'
+              : state.range.indexOf('season:') === 0 ? state.range.slice(7)
+              : 'Last ' + state.range + ' weeks';
+    var note = label + ' · ' + span + '.';
+    if (seasonList().length && unseasoned.length) {
+      note += ' No season recorded for ' + unseasoned.join(', ') + ' — counted in All time only.';
+    }
+    return note;
   }
 
   function renderOverall() {
     var weeks = rangeWeeks();
     $('rangeSelect').value = state.range;
+    $('rangeNote').textContent = rangeNoteText(weeks);
 
     var rows = [];
     DB.players.forEach(function (p) {
@@ -720,6 +764,8 @@
     $('weekSelect').innerHTML = DB.weeks.slice().reverse().map(function (w) {
       return '<option value="' + esc(w.id) + '">' + esc(w.id) + '</option>';
     }).join('');
+
+    fillRangeSelect();
 
     var houses = Object.keys(CFG.houses);
     var seen = {};

@@ -624,6 +624,19 @@ tr[data-squad="1"] .col-rank { border-left-style: dashed; }
   text-transform: uppercase; color: var(--muted);
 }
 .dt-scope .control--select { width: auto; min-width: 190px; }
+.dt-scope { flex-wrap: wrap; }
+
+/* Buff for the chosen week, on its own line under the picker */
+.dt-buff {
+  flex: 1 0 100%;
+  margin: 2px 0 0;
+  font-family: var(--font-data); font-size: 12.5px; line-height: 1.5;
+  color: var(--text);
+}
+.dt-buff[hidden] { display: none; }
+.dt-buff__label {
+  letter-spacing: .04em; color: var(--muted); margin-right: 4px;
+}
 .dt-scope .control--select:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
 
 @media (max-width: 560px) {
